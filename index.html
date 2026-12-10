@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NEON STRIDER — Gesture-Controlled 3D Endless Runner</title>
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23060711'/%3E%3Cpath d='M16 46L32 14L48 46L32 38Z' fill='%2322d3ee' stroke='%23a855f7' stroke-width='3'/%3E%3C/svg%3E"
+  />
+
+  <!-- Fonts for futuristic HUD -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Orbitron:wght@500;700;800;900&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Import Map for Three.js ES Module -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://esm.sh/three@0.160.0"
+      }
+    }
+  </script>
+
+  <!-- MediaPipe Hands & Drawing Utilities -->
+  <script
+    src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"
+    crossorigin="anonymous"
+  ></script>
+  <script
+    src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"
+    crossorigin="anonymous"
+  ></script>
+
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <!-- Fullscreen 3D Game Viewport -->
+  <div id="game-container">
+    <canvas id="game-canvas"></canvas>
+  </div>
+
+  <!-- Top Gaming HUD (Visible during active play / pause) -->
+  <header id="hud" class="hud hidden" aria-label="Game Heads-Up Display">
+    <div class="hud-left">
+      <div class="stat-card">
+        <span class="stat-label">SCORE</span>
+        <span id="hud-score" class="stat-value">0</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">BEST</span>
+        <span id="hud-highscore" class="stat-value accent-purple">0</span>
+      </div>
+      <div class="stat-card compact">
+        <span class="stat-label">ORBS</span>
+        <span id="hud-orbs" class="stat-value accent-cyan">0</span>
+      </div>
+      <div class="stat-card compact">
+        <span class="stat-label">SPEED</span>
+        <span id="hud-speed" class="stat-value">1.0x</span>
+      </div>
+    </div>
+
+    <div class="hud-right">
+      <button
+        id="btn-hud-instructions"
+        class="icon-btn"
+        type="button"
+        title="Gesture Guide"
+        aria-label="Open Gesture Guide"
+      >
+        <span class="btn-icon">?</span>
+        <span class="btn-text">Gestures</span>
+      </button>
+      <button
+        id="btn-mute"
+        class="icon-btn"
+        type="button"
+        title="Toggle Sound"
+        aria-label="Toggle Sound"
+      >
+        <span id="mute-icon" class="btn-icon">🔊</span>
+        <span id="mute-label" class="btn-text">Sound On</span>
+      </button>
+      <button
+        id="btn-pause"
+        class="icon-btn primary"
+        type="button"
+        title="Pause Game"
+        aria-label="Pause Game"
+      >
+        <span class="btn-icon">⏸</span>
+        <span class="btn-text">Pause</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Live Webcam & Hand Landmark Preview Panel -->
+  <aside id="webcam-panel" class="webcam-panel" aria-label="Hand Tracking Preview">
+    <div class="webcam-header">
+      <div class="cam-status-dot" id="cam-status-dot"></div>
+      <span class="webcam-title">HAND TRACKER</span>
+      <span id="gesture-badge" class="gesture-badge idle">WAITING</span>
+    </div>
+
+    <div class="webcam-stage">
+      <!-- Raw video element consumed by MediaPipe -->
+      <video id="webcam-video" playsinline muted autoplay class="hidden-video"></video>
+      <!-- Mirrored preview + skeleton overlay -->
+      <canvas id="landmark-canvas" width="320" height="240"></canvas>
+
+      <!-- No-hand warning overlay -->
+      <div id="no-hand-overlay" class="no-hand-overlay hidden">
+        <span class="pulse-ring"></span>
+        <span>No hand detected</span>
+        <small>Show one hand to the camera</small>
+      </div>
+
+      <!-- 2-second open-palm pause hold indicator -->
+      <div id="pause-hold-overlay" class="pause-hold-overlay hidden">
+        <div class="pause-hold-label">HOLD PALM TO PAUSE</div>
+        <div class="pause-hold-track">
+          <div id="pause-hold-bar" class="pause-hold-bar"></div>
+        </div>
+      </div>
+
+      <!-- Camera offline / error placeholder inside preview -->
+      <div id="cam-offline-overlay" class="cam-offline-overlay">
+        <span>Camera inactive</span>
+        <button id="btn-enable-cam-mini" class="mini-btn" type="button">
+          Enable Camera
+        </button>
+      </div>
+    </div>
+
+    <div class="webcam-footer">
+      <span id="hand-position-hint" class="hand-hint">Lanes: Left • Center • Right</span>
+    </div>
+  </aside>
+
+  <!-- Start Screen -->
+  <section id="start-screen" class="overlay-screen active" aria-labelledby="game-title">
+    <div class="glass-panel hero-panel">
+      <div class="badge-pill">REAL-TIME COMPUTER VISION • WEBCAM CONTROLLED</div>
+      <h1 id="game-title" class="neon-title">
+        NEON <span>STRIDER</span>
+      </h1>
+      <p class="hero-subtitle">
+        Dodge cyber barriers, leap over plasma walls, and slide beneath laser gates using real-time MediaPipe hand tracking.
+      </p>
+
+      <!-- Camera Permission & Status Card -->
+      <div id="camera-setup-card" class="camera-setup-card">
+        <div class="cam-setup-info">
+          <strong id="cam-setup-title">Webcam Access Required</strong>
+          <p id="cam-setup-desc">
+            Click <strong>Enable Webcam</strong> to preview hand tracking before starting your run. All video stays locally in your browser.
+          </p>
+        </div>
+        <button id="btn-request-camera" class="btn btn-secondary" type="button">
+          Enable Webcam
+        </button>
+      </div>
+
+      <!-- Graceful Camera Error Banner -->
+      <div id="camera-error-banner" class="error-banner hidden" role="alert">
+        <div class="error-text">
+          <strong id="camera-error-title">Camera Unavailable</strong>
+          <p id="camera-error-msg"></p>
+        </div>
+        <div class="error-actions">
+          <button id="btn-retry-camera" class="btn btn-secondary small" type="button">
+            Retry Camera
+          </button>
+        </div>
+      </div>
+
+      <!-- Quick Gesture Strip -->
+      <div class="quick-gestures">
+        <div class="qg-item">
+          <span class="qg-icon">⬅️</span>
+          <span>Hand Left</span>
+        </div>
+        <div class="qg-item">
+          <span class="qg-icon">➡️</span>
+          <span>Hand Right</span>
+        </div>
+        <div class="qg-item">
+          <span class="qg-icon">🖐️⬆️</span>
+          <span>Raise Palm: Jump</span>
+        </div>
+        <div class="qg-item">
+          <span class="qg-icon">✊</span>
+          <span>Closed Fist: Slide</span>
+        </div>
+        <div class="qg-item">
+          <span class="qg-icon">✋⏱️</span>
+          <span>Hold Palm 2s: Pause</span>
+        </div>
+      </div>
+
+      <div class="cta-row">
+        <button id="btn-start-game" class="btn btn-primary" type="button">
+          Start Run
+        </button>
+        <button id="btn-instructions" class="btn btn-ghost" type="button">
+          Gesture Guide
+        </button>
+        <button id="btn-start-mute" class="btn btn-ghost" type="button">
+          🔊 Sound: On
+        </button>
+      </div>
+
+      <p class="footnote">
+        High Score: <strong id="start-highscore">0</strong> &nbsp;|&nbsp; Keyboard fallback (Arrow keys / WASD / Space) also supported
+      </p>
+    </div>
+  </section>
+
+  <!-- Instructions / Gesture Guide Modal -->
+  <section id="instructions-screen" class="overlay-screen" aria-labelledby="guide-title">
+    <div class="glass-panel guide-panel">
+      <div class="panel-header">
+        <h2 id="guide-title" class="section-title">Gesture Control Guide</h2>
+        <button id="btn-close-instructions" class="close-btn" type="button" aria-label="Close Guide">
+          ✕
+        </button>
+      </div>
+
+      <div class="gesture-grid">
+        <article class="gesture-card">
+          <div class="gesture-emoji">⬅️</div>
+          <h3>Move Left</h3>
+          <p>Slide your hand toward the <strong>left side</strong> of the camera frame to switch to the left lane.</p>
+        </article>
+
+        <article class="gesture-card">
+          <div class="gesture-emoji">➡️</div>
+          <h3>Move Right</h3>
+          <p>Slide your hand toward the <strong>right side</strong> of the camera frame to switch to the right lane. Center holds the middle lane.</p>
+        </article>
+
+        <article class="gesture-card">
+          <div class="gesture-emoji">🖐️</div>
+          <h3>Jump</h3>
+          <p><strong>Raise your open palm upward</strong> toward the top of the frame (or flick an open palm up) to leap over low barriers.</p>
+        </article>
+
+        <article class="gesture-card">
+          <div class="gesture-emoji">✊</div>
+          <h3>Slide</h3>
+          <p>Make a <strong>closed fist</strong> gesture to crouch and slide under elevated laser gates.</p>
+        </article>
+
+        <article class="gesture-card highlight">
+          <div class="gesture-emoji">✋</div>
+          <h3>Pause / Hold 2s</h3>
+          <p>Show a steady <strong>open palm</strong> in the middle zone and hold it for <strong>2 seconds</strong> to pause the run.</p>
+        </article>
+      </div>
+
+      <div class="tips-box">
+        <h4>Tracking Tips for Zero Lag</h4>
+        <ul>
+          <li>Keep your hand ~40–70 cm from the webcam with even front lighting.</li>
+          <li>Watch the <strong>Hand Tracker</strong> preview in the bottom-right corner to verify lane zones and skeleton tracking.</li>
+          <li>Cooldowns prevent accidental double jumps or double slides.</li>
+        </ul>
+      </div>
+
+      <div class="cta-row">
+        <button id="btn-guide-back" class="btn btn-primary" type="button">
+          Got It
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Pause Overlay -->
+  <section id="pause-screen" class="overlay-screen" aria-labelledby="pause-title">
+    <div class="glass-panel modal-panel">
+      <div class="badge-pill">SYSTEM PAUSED</div>
+      <h2 id="pause-title" class="section-title">Run Paused</h2>
+      <p class="modal-desc" id="pause-reason-text">Take a breather, Strider.</p>
+
+      <div class="summary-stats">
+        <div class="summary-item">
+          <span>Score</span>
+          <strong id="pause-score">0</strong>
+        </div>
+        <div class="summary-item">
+          <span>Orbs</span>
+          <strong id="pause-orbs">0</strong>
+        </div>
+      </div>
+
+      <div class="cta-column">
+        <button id="btn-resume" class="btn btn-primary" type="button">
+          Resume Run
+        </button>
+        <button id="btn-pause-restart" class="btn btn-secondary" type="button">
+          Restart Run
+        </button>
+        <button id="btn-pause-instructions" class="btn btn-ghost" type="button">
+          Gesture Guide
+        </button>
+        <button id="btn-pause-menu" class="btn btn-ghost" type="button">
+          Main Menu
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Game Over Overlay -->
+  <section id="gameover-screen" class="overlay-screen" aria-labelledby="gameover-title">
+    <div class="glass-panel modal-panel">
+      <div id="new-record-badge" class="badge-pill gold hidden">NEW HIGH SCORE!</div>
+      <h2 id="gameover-title" class="section-title danger">Run Terminated</h2>
+      <p class="modal-desc">Obstacle collision detected.</p>
+
+      <div class="summary-stats grid-3">
+        <div class="summary-item">
+          <span>Final Score</span>
+          <strong id="gameover-score">0</strong>
+        </div>
+        <div class="summary-item">
+          <span>Best Score</span>
+          <strong id="gameover-highscore" class="accent-purple">0</strong>
+        </div>
+        <div class="summary-item">
+          <span>Orbs</span>
+          <strong id="gameover-orbs" class="accent-cyan">0</strong>
+        </div>
+      </div>
+
+      <div class="cta-column">
+        <button id="btn-restart" class="btn btn-primary" type="button">
+          Play Again
+        </button>
+        <button id="btn-gameover-menu" class="btn btn-ghost" type="button">
+          Main Menu
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Toast notification for milestones / sound / status -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
