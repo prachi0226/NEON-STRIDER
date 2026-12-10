@@ -1,5 +1,7 @@
 # NEON STRIDER — Gesture-Controlled 3D Endless Runner
 
+https://unique-heliotrope-adec1c.netlify.app/
+
 A browser-based 3D endless runner controlled in real time via your webcam using **Three.js**, **MediaPipe Hands**, **WebRTC `getUserMedia`**, and **Web Audio API**.
 
 ## Gesture Controls
